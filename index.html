@@ -281,6 +281,7 @@ body.wide .wrap, body.wide .top-in { max-width: min(1760px, 98vw); }
 .pp.menu { box-shadow: 0 6px 22px rgba(23,64,95,.22); border: 0; border-radius: 6px; }
 .pp.menu .pp-i { color: var(--nav); }
 .pp .mi { display: inline-grid; place-items: center; color: var(--nav); }
+.veh-sel { border: 1px solid #ced4da; border-radius: 6px; background: #fff; min-height: 32px; padding: 2px 8px; font: 600 14px "Inter", "Segoe UI", system-ui, sans-serif; color: var(--nav); cursor: pointer; }
 /* ---------- filtros y tablas con el lenguaje visual del sistema Naturisa ---------- */
 .fld { font: 600 14px/1.2 "Inter", "Segoe UI", system-ui, sans-serif; text-transform: none; letter-spacing: 0; color: var(--nav); gap: 6px; }
 .fld input, .fld select { border: 1px solid #ced4da; background: #fff; border-radius: 6px; min-height: 40px; padding: 8px 12px; font: 400 15px "Inter", "Segoe UI", system-ui, sans-serif; color: #212529; }
@@ -447,6 +448,7 @@ body.locked > header.top, body.locked > main { display: none; }
       <div class="fld">Técnico<div id="p-tec"></div></div>
       <div class="fld">Laboratorio<div id="p-lab"></div></div>
       <div class="fld">Actividad<div id="p-act"></div></div>
+      <div class="fld" hidden>Vehículo<div id="p-veh"></div></div>
       <button class="btn" type="submit">Agregar</button>
       <button class="btn ghost" type="button" id="p-import">Importar Excel</button>
       <input type="file" id="p-file" accept=".xlsx,.xls" hidden>
@@ -956,7 +958,7 @@ body.locked > header.top, body.locked > main { display: none; }
     return set;
   }
   function progDelDia() {
-    return [...S.prog.entries()].filter(([, a]) => a.tecnico === S.tec && finDe(a) === F.fecha.value && a.actividad !== 'LIBRE' && a.actividad !== 'VACACIONES')
+    return [...S.prog.entries()].filter(([, a]) => a.tecnico === S.tec && finDe(a) === F.fecha.value && a.actividad !== 'LIBRE' && a.actividad !== 'VACACIONES' && a.vehiculo !== 'SI')   // con vehículo asignado no hay vale
       .sort((x, y) => (x[1].laboratorio || '').localeCompare(y[1].laboratorio || ''));
   }
   function renderActs() {
@@ -1004,7 +1006,7 @@ body.locked > header.top, body.locked > main { display: none; }
     if (S.esp) return { cls: 'ok', msg: '', needJust: false, c: { ids: [], labs: [], tipo: '', revs: [], cos: [], t: { v: null, sin: [] } } };
     const c = curCtx(), monto = Number(F.monto.value) || 0;
     if (!S.tec) return { cls: 'warn', msg: 'Elige tu nombre para validar contra la programación.', needJust: false, c };
-    if (!c.ids.length) return { cls: 'warn', msg: progDelDia().length ? 'Marca arriba las actividades que realizaste. Si fue otra distinta, regístralo con justificación y el aprobador lo revisará aparte.' : 'No hay actividades con fecha fin ' + fdate(F.fecha.value) + '. Puedes registrarlo, pero necesita justificación y el aprobador lo revisará aparte.', needJust: true, c };
+    if (!c.ids.length) return { cls: 'warn', msg: progDelDia().length ? 'Marca arriba las actividades que realizaste.' : 'No hay actividades con fecha fin ' + fdate(F.fecha.value) + ' para registrar vale.', needJust: false, c };
     const parts = ['Programada: ' + c.labs.join(', ') + ' (' + (c.tipo === 'MIXTO' ? 'Mixta' : ACT_TXT[c.tipo]) + ')'];
     let cls = 'ok', needJust = false;
     if (c.t.v != null) {
@@ -1069,6 +1071,7 @@ body.locked > header.top, body.locked > main { display: none; }
       if (!v.rubro) return ['f-tipos', 'Elige Alimentación, Peajes o ambos.'];
       if (!v.labs.length) return ['f-labs', 'Elige al menos un laboratorio.'];
     } else if (!v.tecnico) return ['f-tec', 'Elige tu nombre en la lista de técnicos.'];
+    if (!v.especial && !v.programada) return ['f-acts', 'Todo vale debe ir ligado a una actividad programada: marca al menos una (solo Alimentación / Peaje va sin actividad).'];
     if (!v.especial && v.tipoActividad === 'MIXTO') return ['f-acts', 'Un vale es solo de revisiones o solo de cosechas. Quita las actividades de uno de los dos tipos.'];
     if (!(v.monto > 0)) return ['f-monto', 'Ingresa el monto en dólares.'];
     if (v.monto > 5000) return ['f-monto', 'El monto supera US$ 5,000. Revisa la cifra.'];
@@ -1501,9 +1504,23 @@ body.locked > header.top, body.locked > main { display: none; }
     ['t', 'Técnico', r => tecNombre(r.a.tecnico)],
     ['l', 'Laboratorio', r => r.a.laboratorio || ''],
     ['a', 'Actividad', r => ACT_TXT[r.a.actividad] || r.a.actividad || ''],
-    ['z', 'Zona', r => { const z = zonaDe(r.a.laboratorio); return z ? 'S' + z : '—'; }],
-    ['v', 'Vale de caja', r => (r.a.actividad === 'LIBRE' || r.a.actividad === 'VACACIONES' ? '—' : (r.vs.length ? 'Con vale' : 'Sin vale'))],
+    ['v', 'Vale de caja', r => (r.a.actividad === 'LIBRE' || r.a.actividad === 'VACACIONES' || (r.a.vehiculo === 'SI' && !r.vs.length) ? '—' : (r.vs.length ? 'Con vale' : 'Sin vale'))],
+    ['h', 'Asignación de vehículo', r => (r.a.actividad === 'LIBRE' || r.a.actividad === 'VACACIONES' ? '—' : (r.a.vehiculo || 'Sin definir'))],
   ];
+  // Asignación de vehículo: Félix (supervisor) marca SI / NO por actividad; los demás solo la ven.
+  function celdaVehiculo(r) {
+    if (r.a.actividad === 'LIBRE' || r.a.actividad === 'VACACIONES') return '—';
+    return r.a.vehiculo || 'Sin definir';   // se asigna arriba, al agregar la actividad
+  }
+  function celdaVehiculoEditable(r) {
+    const sel = h('select', { class: 'veh-sel', 'aria-label': 'Asignación de vehículo' }, h('option', { value: '', text: 'Elegir' }), h('option', { value: 'SI', text: 'SI' }), h('option', { value: 'NO', text: 'NO' }));
+    sel.value = r.a.vehiculo || '';
+    sel.addEventListener('change', async () => {
+      sel.disabled = true;
+      try { await S.db.doc('programacion/' + r.id).set({ ...r.a, vehiculo: sel.value }); toast('Vehículo: ' + (sel.value || 'sin definir')); } catch (e) { toast(writeErr(e)); sel.value = r.a.vehiculo || ''; } finally { sel.disabled = false; }
+    });
+    return sel;
+  }
   function renderProg() {
     if (!S.canViewAll) return;
     const vm = valesPorAct(), box = $('#p-table');
@@ -1521,12 +1538,12 @@ body.locked > header.top, body.locked > main { display: none; }
         clearTimeout(tm); del.disabled = true;
         try { await S.db.doc('programacion/' + r.id).delete(); toast('Actividad quitada de la programación'); } catch (e) { toast(writeErr(e)); del.disabled = false; }
       });
-      const vale = r.a.actividad === 'LIBRE' || r.a.actividad === 'VACACIONES' ? '—' : r.vs.length
+      const vale = r.a.actividad === 'LIBRE' || r.a.actividad === 'VACACIONES' || (r.a.vehiculo === 'SI' && !r.vs.length) ? '—' : r.vs.length
         ? h('span', {}, r.vs.map(x => h('span', { class: 'vchip ok', text: pad4(x.v.numero) + ' · ' + ESTADOS[estadoDe(x.uid, x.id)] })))
         : h('span', { class: 'vchip warn', text: 'Sin vale' });
       return h('tr', { style: 'cursor:default' },
         h('td', { text: fdate(r.a.fecha) }), h('td', { text: fdate(finDe(r.a)) }), h('td', { text: tecNombre(r.a.tecnico) }), h('td', { text: r.a.laboratorio || '', title: labNombre(r.a.laboratorio) }),
-        h('td', { text: ACT_TXT[r.a.actividad] || r.a.actividad || '' }), h('td', { text: PROGCOLS[5][2](r) }), h('td', {}, vale), h('td', {}, S.isAdmin ? del : null));
+        h('td', { text: ACT_TXT[r.a.actividad] || r.a.actividad || '' }), h('td', {}, vale), h('td', { text: PROGCOLS[6][2](r) }), h('td', {}, S.isAdmin ? del : null));
     });
     if (!rows.length) body.push(h('tr', {}, h('td', { colspan: String(PROGCOLS.length + 1), class: 'wrap', style: 'text-align:center;color:var(--muted)', text: 'Ninguna actividad coincide con los filtros de las columnas.' })));
     box.replaceChildren(h('div', { class: 'tbl-wrap' }, h('table', { class: 'bt' }, h('thead', {}, h('tr', {}, hs)), h('tbody', {}, body))));
@@ -1543,18 +1560,19 @@ body.locked > header.top, body.locked > main { display: none; }
   const tituloFecha = t => t + ' ' + fdate(isoLocal(new Date())).replace(/\//g, '-');
   function encabezadoPDF(doc, titulo, i, n) {
     const W = doc.internal.pageSize.getWidth(), x0 = 10, x1 = W - 10, y0 = 8, hh = 20, a = 58, c = x1 - 30, my = y0 + 11, mx = x0 + a + (c - x0 - a) / 2;
-    doc.setDrawColor(70); doc.setLineWidth(0.3); doc.rect(x0, y0, x1 - x0, hh);
+    doc.setDrawColor(23, 55, 94); doc.setLineWidth(0.3); doc.rect(x0, y0, x1 - x0, hh);
     doc.line(x0 + a, y0, x0 + a, y0 + hh); doc.line(c, y0, c, y0 + hh); doc.line(x0 + a, my, x1, my); doc.line(mx, my, mx, y0 + hh);
     doc.addImage(LOGO_PDF, 'PNG', x0 + 6, y0 + 4.5, 46, 12.2);
-    doc.setTextColor(0); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(titulo, (x0 + a + c) / 2, y0 + 7.2, { align: 'center' });
+    doc.setTextColor(23, 55, 94); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(titulo, (x0 + a + c) / 2, y0 + 7.2, { align: 'center' });
     doc.setFontSize(8); doc.text('Fecha: ' + fechaHoy(), x0 + a + 3, y0 + 16.4); doc.text('Usuario: ' + usuarioActual(), mx + 3, y0 + 16.4);
     doc.text('Página', (c + x1) / 2, y0 + 7.2, { align: 'center' }); doc.text(i + ' / ' + n, (c + x1) / 2, y0 + 16.4, { align: 'center' });
   }
   const ESTILO_TABLA = {
     theme: 'grid',
-    styles: { fontSize: 6.8, cellPadding: 1.1, lineColor: [150, 150, 150], lineWidth: 0.1, textColor: 20 },
+    styles: { fontSize: 6.8, cellPadding: 1.1, lineColor: [176, 200, 226], lineWidth: 0.1, textColor: [23, 55, 94] },
+    alternateRowStyles: { fillColor: [238, 244, 251] },
     headStyles: { fillColor: [23, 55, 94], textColor: 255, fontStyle: 'bold', halign: 'center', lineColor: [23, 55, 94] },
-    footStyles: { fillColor: [217, 217, 217], textColor: 20, fontStyle: 'bold' },
+    footStyles: { fillColor: [201, 220, 241], textColor: [23, 55, 94], fontStyle: 'bold' },
     margin: { top: 34, left: 10, right: 10, bottom: 12 },
   };
   async function exportarPDF(o) {
@@ -1619,7 +1637,7 @@ body.locked > header.top, body.locked > main { display: none; }
       });
       let y = doc.lastAutoTable.finalY + 8;
       if (y > H - 24) { doc.addPage(); y = 40; }
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(0);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(23, 55, 94);
       doc.text('FECHA: ' + fdate(today()), 10, y);
       doc.text('REALIZADO POR: ____________________________', 70, y);
       doc.text('APROBADO: ____________________________', 150, y);
@@ -1630,7 +1648,7 @@ body.locked > header.top, body.locked > main { display: none; }
       doc.addPage(); const paginaResumen = doc.getNumberOfPages();
       const der = s => ({ content: s, styles: { halign: 'right' } });
       const est = { ...ESTILO_TABLA, styles: { ...ESTILO_TABLA.styles, fontSize: 8, cellPadding: 1.6 }, tableWidth: 150 };
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(0); doc.text('TOTAL POR TECNICO', 10, 38);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(23, 55, 94); doc.text('TOTAL POR TECNICO', 10, 38);
       doc.autoTable({ ...est, startY: 40, head: [['TECNICO', 'TOTAL']], body: tecs.map(t => [t, money(suma(t))]), foot: [['Total general', der(money(total))]], columnStyles: { 1: { halign: 'right' } } });
       doc.text('TOTAL POR TECNICO Y TIPO DE ACTIVIDAD', 10, doc.lastAutoTable.finalY + 9);
       doc.autoTable({ ...est, startY: doc.lastAutoTable.finalY + 11, tableWidth: 260, head: [['TECNICO', ...CATS, 'TOTAL']], body: tecs.map(t => [t, ...CATS.map(c => money(suma(t, c))), money(suma(t))]), foot: [['Total general', ...CATS.map(c => der(money(suma(null, c)))), der(money(total))]], columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } } });
@@ -1665,14 +1683,17 @@ body.locked > header.top, body.locked > main { display: none; }
   // Agregar actividades: se crea una por cada combinación de técnico, laboratorio y actividad
   const ACTS_PROG = [{ v: 'REVISION', t: 'Revisión' }, { v: 'COSECHO', t: 'Cosecha' }, { v: 'LIBRE', t: 'Libre' }, { v: 'VACACIONES', t: 'Vacaciones' }];
   function progCombos() {
-    const fecha = $('#p-fecha').value, tecs = Ms.vals('#p-tec'), labs = Ms.vals('#p-lab'), acts = Ms.vals('#p-act'), out = [];
+    const fecha = $('#p-fecha').value, tecs = Ms.vals('#p-tec'), labs = Ms.vals('#p-lab'), acts = Ms.vals('#p-act'), veh = Ms.vals('#p-veh')[0] || '', out = [];
     for (const tec of tecs) for (const act of acts) {
       if (act === 'LIBRE' || act === 'VACACIONES') out.push({ fecha, tec, lab: act, act });
-      else for (const lab of labs) out.push({ fecha, tec, lab, act });
+      else for (const lab of labs) out.push({ fecha, tec, lab, act, veh });
     }
     return out;
   }
   function updatePrev() {
+    // el vehículo solo aplica a actividades de técnico (revisión o cosecha)
+    const conVeh = Ms.vals('#p-act').some(a => a === 'REVISION' || a === 'COSECHO'), fv = $('#p-veh').parentElement;
+    if (fv.hidden === conVeh) { fv.hidden = !conVeh; if (!conVeh && Ms.vals('#p-veh').length) { Ms.set('#p-veh', []); } }
     const n = progCombos().length, el = $('#p-prev');
     el.textContent = n ? `Se crearán ${n} actividad${n === 1 ? '' : 'es'}` : '';
   }
@@ -1684,11 +1705,12 @@ body.locked > header.top, body.locked > main { display: none; }
     if (!Ms.vals('#p-tec').length) { err.textContent = 'Elige al menos un técnico.'; return; }
     if (!Ms.vals('#p-act').length) { err.textContent = 'Elige al menos una actividad.'; return; }
     if (!combos.length) { err.textContent = 'Elige al menos un laboratorio.'; return; }
+    if (combos.some(c => c.veh === '')) { err.textContent = 'Indica la asignación de vehículo: SI o NO.'; return; }
     const btn = $('#p-form button[type="submit"]'); btn.disabled = true;
     try {
       for (let i = 0; i < combos.length; i += 5) {
         err.textContent = `Guardando ${Math.min(i + 5, combos.length)} de ${combos.length}…`;
-        await Promise.all(combos.slice(i, i + 5).map(c => S.db.doc('programacion/' + progId(c.fecha, c.tec, c.lab, c.act)).set({ fecha: c.fecha, tecnico: c.tec, laboratorio: c.lab, actividad: c.act, creadoPor: S.uid, creado: new Date().toISOString(), fin: sumaDias(c.fecha, 1) })));
+        await Promise.all(combos.slice(i, i + 5).map(c => S.db.doc('programacion/' + progId(c.fecha, c.tec, c.lab, c.act)).set({ fecha: c.fecha, tecnico: c.tec, laboratorio: c.lab, actividad: c.act, ...(c.veh ? { vehiculo: c.veh } : {}), creadoPor: S.uid, creado: new Date().toISOString(), fin: sumaDias(c.fecha, 1) })));
       }
       Ms.set('#p-lab', []); updatePrev();
       toast(`${combos.length} actividad${combos.length === 1 ? '' : 'es'} programada${combos.length === 1 ? '' : 's'}`);
@@ -1987,6 +2009,7 @@ body.locked > header.top, body.locked > main { display: none; }
     Ms.init('#p-tec', { opts: rosterOpts, ph: 'Seleccionar', all: 'Todos', onChange: updatePrev });
     Ms.init('#p-lab', { opts: labOpts, ph: 'Seleccionar', all: 'Todos', onChange: updatePrev });
     Ms.init('#p-act', { opts: ACTS_PROG, ph: 'Seleccionar', all: 'Todas', onChange: updatePrev });
+    Ms.init('#p-veh', { opts: [{ v: 'SI', t: 'SI' }, { v: 'NO', t: 'NO' }], multi: false, search: false, ph: 'Asignación', onChange: updatePrev });
     $('#p-fecha').addEventListener('change', updatePrev);
     Ms.init('#b-tec', { opts: [], ph: 'Todos', onChange: () => renderBandeja() });
     Ms.init('#b-est', { opts: [{ v: 'pendiente', t: 'Pendiente' }, { v: 'aprobado', t: 'Aprobado' }, { v: 'rechazado', t: 'Rechazado' }], ph: 'Todos', key: 'vc-b-est', onChange: () => renderBandeja() });
